@@ -15,8 +15,7 @@ estiver usando o PC sem abrir mão do hover/mouse funcionando direito."""
 ESTADO = {
     "driver": None,
     "logado": False,
-    "etapa": 0,  # 0=inicial, 1=captcha, 2=codigo email, 3=logado
-    "captcha_img_b64": None,
+    "etapa": 0,  # 0=inicial, 1=aguardando ação manual (captcha/quebra-cabeça), 2=codigo email, 3=logado
     "erro": None,
     "code_enviado": False,
     # Progresso de tarefas longas (publicar em massa, exportar pedidos, varredura)
@@ -28,6 +27,5 @@ def reset_login():
     ESTADO["driver"] = None
     ESTADO["logado"] = False
     ESTADO["etapa"] = 0
-    ESTADO["captcha_img_b64"] = None
     ESTADO["erro"] = None
     ESTADO["code_enviado"] = False

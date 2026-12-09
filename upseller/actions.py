@@ -277,7 +277,7 @@ def publicar_produto_upseller(driver, produto, client=None):
     sku = None
     wait = WebDriverWait(driver, 15)
 
-    # Restaura a janela minimizada (ver login_captcha/login_codigo) antes de
+    # Restaura a janela minimizada (ver _checar_avanco_login_manual/login_codigo) antes de
     # interagir — janela minimizada tem a renderização jogada pelo Windows,
     # quebrando a mesma coisa que quebrava a exportação de pedidos (ver
     # exportar_pedidos_shipped_upseller). Reminimiza no final (sucesso ou

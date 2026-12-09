@@ -44,22 +44,13 @@
 
   {% elif etapa == 1 %}
     <div class="card" style="max-width:420px;">
-      <p>✅ Email e senha preenchidos. Digite o CAPTCHA:</p>
-      {% if estado.captcha_img_b64 %}
-        <img src="{{ estado.captcha_img_b64 }}" alt="captcha" style="max-width:150px;display:block;margin-bottom:12px;border-radius:6px;">
-      {% endif %}
-      <form method="post" action="{% url 'upseller:login_captcha' %}">
-        {% csrf_token %}
-        <input type="text" name="captcha" placeholder="Captcha"
-               style="width:100%;padding:9px 10px;margin-bottom:12px;border-radius:7px;border:1px solid var(--line);">
-        <div style="display:flex;gap:10px;">
-          <button class="btn btn-primary" type="submit" style="width:auto;padding:9px 16px;">🚀 Login</button>
-        </div>
-      </form>
+      <p>✅ Email e senha já preenchidos numa janela do Chrome que abriu.</p>
+      <p style="color:var(--text-dim);font-size:13px;">O Upseller agora pede um quebra-cabeça de segurança (arrastar a peça) — vá até a janela do Chrome, resolva o quebra-cabeça e clique em <strong>Login</strong> ali mesmo. Esta tela avança sozinha assim que detectar o login — não precisa clicar em nada aqui.</p>
+      <p id="upseller-aguardando" style="color:var(--text-dim);font-size:13px;"><span class="spinner"></span>Aguardando...</p>
       <div style="display:flex;gap:8px;margin-top:8px;">
-        <form method="post" action="{% url 'upseller:login_recarregar_captcha' %}">
+        <form method="post" action="{% url 'upseller:login_verificar_manual' %}">
           {% csrf_token %}
-          <button class="btn btn-ghost" style="width:auto;padding:6px 12px;" type="submit">🔄 Recarregar captcha</button>
+          <button class="btn btn-ghost" style="width:auto;padding:6px 12px;" type="submit">🔄 Verificar agora</button>
         </form>
         <form method="post" action="{% url 'upseller:desconectar' %}">
           {% csrf_token %}
@@ -67,6 +58,18 @@
         </form>
       </div>
     </div>
+    <script>
+      (function () {
+        var intervalo = setInterval(function () {
+          fetch("{% url 'upseller:login_status_poll' %}")
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              if (d.etapa !== 1) { clearInterval(intervalo); location.reload(); }
+            })
+            .catch(function () {});
+        }, 2000);
+      })();
+    </script>
 
   {% else %}
     {% if tem_cookies %}

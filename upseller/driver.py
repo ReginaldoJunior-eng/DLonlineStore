@@ -10,16 +10,17 @@ Diferenças de propósito em relação ao original:
   hover/clique e mesmo assim falhava). Hoje usa Chrome de verdade, só que
   posicionado fora da área visível da tela (--window-position bem negativo)
   — mantém hover funcionando sem aparecer pra quem estiver usando o PC.
-- Sem OCR do captcha (pytesseract exigiria instalar o binário do Tesseract
-  separado na máquina de quem for usar o instalável — frição grande pra um
-  público não-técnico). A pessoa só lê e digita o captcha na tela; o campo
-  já vem em foco, é rápido.
+- Sem resolver o captcha por código. Era um captcha de imagem+texto simples
+  (a pessoa lia e digitava na nossa tela) até o Upseller trocar, em 09/12,
+  pra um captcha de arrastar quebra-cabeça (estilo GeeTest) — não dá pra
+  automatizar esse arrasto de forma confiável, então agora a pessoa resolve
+  direto na janela visível do Chrome (que já abre em primeiro plano) e
+  clica Login ali mesmo; o app só confere depois se a navegação aconteceu
+  (ver login_verificar_manual em views.py).
 - Sem os fluxos de cópia pra Shopee/Shein/Temu/TikTok (etapa2/3 do original):
   não são usados pelas telas atuais (Campineira > Publicar só publica no
   Armazém). Podem ser portados depois se precisar.
 """
-import base64
-import io
 import logging
 import os
 import time
@@ -32,10 +33,8 @@ logger = logging.getLogger(__name__)
 
 TABLE_SESSAO_UPSELLER = "leandro-marketplace.DL_Store_Online.tb_upseller_sessao"
 
-SEL_EMAIL = "#app > div:nth-child(2) > div.page_layout > div.page_module_box > div.page_module > form > div:nth-child(2) > div > div > span > input"
-SEL_SENHA = "#app > div:nth-child(2) > div.page_layout > div.page_module_box > div.page_module > form > div:nth-child(3) > div > div > span > span.ant-input-affix-wrapper.ant-input-password > input"
-SEL_CAPTCHA = "#app > div:nth-child(2) > div.page_layout > div.page_module_box > div.page_module > form > div:nth-child(4) > div > div > span > input"
-SEL_IMG_CAP = "#app > div:nth-child(2) > div.page_layout > div.page_module_box > div.page_module > form > div:nth-child(4) > div > div > span > button > img"
+SEL_EMAIL = "#form_item_email"
+SEL_SENHA = "#form_item_password"
 SEL_BTN_SEND_CODE = "#app > div.page_layout > div.page_module_box > div.page_module > form > div.code_item.ant-row.ant-form-item > div > div > span > button"
 
 
@@ -154,7 +153,6 @@ def criar_driver(pasta_download=None):
     # flags tiram essa disputa da equação.
     opts.add_argument("--disable-gpu")
     opts.add_argument("--disable-gpu-compositing")
-    opts.add_argument("--disable-software-rasterizer")
     if pasta_download:
         os.makedirs(pasta_download, exist_ok=True)
         opts.add_experimental_option("prefs", {
@@ -203,6 +201,37 @@ def criar_driver(pasta_download=None):
     except Exception:
         pass
     return driver
+
+
+def abrir_upseller_login(pasta_download=None):
+    """Abre o Chrome e já navega até a tela de login do Upseller, confirmando
+    que carregou (campo de e-mail presente). Achado real, 09/12: o crash
+    "Dumping unresolved backtrace" visto em produção NÃO acontece ao abrir o
+    Chrome (`criar_driver` sozinho sempre funcionou nos testes) — acontece
+    durante/logo após `driver.get(UPSELLER_URL)`, só detectado depois, quando
+    o WebDriverWait tenta falar com o driver e esbarra num processo morto.
+    Por isso o retry de `criar_driver` (só cobre abrir o Chrome) não resolvia
+    nada — o retry de verdade precisa cobrir a navegação também, fechando e
+    abrindo um Chrome novo do zero a cada tentativa."""
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support.ui import WebDriverWait
+    from selenium.webdriver.support import expected_conditions as EC
+
+    tentativas = 3
+    for tentativa in range(1, tentativas + 1):
+        driver = criar_driver(pasta_download=pasta_download)
+        try:
+            driver.get(settings.UPSELLER_URL)
+            WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.CSS_SELECTOR, SEL_EMAIL)))
+            return driver
+        except Exception:
+            logger.exception("Crash ao navegar pro Upseller (tentativa %d/%d)", tentativa, tentativas)
+            try:
+                driver.quit()
+            except Exception:
+                pass
+            if tentativa == tentativas:
+                raise
 
 
 def driver_esta_vivo(driver):
@@ -412,18 +441,3 @@ def preencher_por_label(driver, form_selector, label_texto, valor):
         return bool(ok)
     except Exception:
         return False
-
-
-def captura_captcha_b64(driver):
-    """Tira a imagem do captcha como data URI base64, pra mostrar na tela sem
-    precisar de OCR — a pessoa só lê e digita."""
-    from selenium.webdriver.common.by import By
-    try:
-        img_elem = driver.find_element(By.CSS_SELECTOR, SEL_IMG_CAP)
-        src = img_elem.get_attribute("src") or ""
-        if src.startswith("data:image"):
-            return src
-        img_bytes = img_elem.screenshot_as_png
-        return "data:image/png;base64," + base64.b64encode(img_bytes).decode()
-    except Exception:
-        return None

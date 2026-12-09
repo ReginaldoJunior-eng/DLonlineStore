@@ -77,14 +77,14 @@ def login_automatico(request):
 def login_manual_iniciar(request):
     if request.method == "POST":
         from selenium.webdriver.common.by import By
-        from selenium.webdriver.support.ui import WebDriverWait
-        from selenium.webdriver.support import expected_conditions as EC
 
-        driver = drv.criar_driver()
-        driver.get(settings.UPSELLER_URL)
-        time.sleep(3)
         try:
-            WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.CSS_SELECTOR, drv.SEL_EMAIL)))
+            driver = drv.abrir_upseller_login()
+        except Exception as e:
+            messages.error(request, f"Erro: {e}")
+            return redirect("upseller:status")
+        time.sleep(1)
+        try:
             driver.find_element(By.CSS_SELECTOR, drv.SEL_EMAIL).send_keys(settings.UPSELLER_EMAIL)
             driver.find_element(By.CSS_SELECTOR, drv.SEL_SENHA).send_keys(settings.UPSELLER_SENHA)
         except Exception as e:
@@ -93,77 +93,69 @@ def login_manual_iniciar(request):
             return redirect("upseller:status")
 
         ESTADO["driver"] = driver
-        ESTADO["captcha_img_b64"] = drv.captura_captcha_b64(driver)
         ESTADO["etapa"] = 1
     return redirect("upseller:status")
 
 
-def login_captcha(request):
-    if request.method == "POST":
-        from selenium.webdriver.common.by import By
-        driver = ESTADO["driver"]
-        cap = request.POST.get("captcha", "")
-        client = get_client()
-        try:
-            driver.find_element(By.CSS_SELECTOR, drv.SEL_CAPTCHA).clear()
-            driver.find_element(By.CSS_SELECTOR, drv.SEL_CAPTCHA).send_keys(cap)
-            btn_clicado = False
-            for sel in ["form button[type='submit']", "form .ant-btn-primary", ".ant-btn-primary", "form button"]:
-                for b in driver.find_elements(By.CSS_SELECTOR, sel):
-                    if b.is_displayed() and b.is_enabled():
-                        b.click()
-                        btn_clicado = True
-                        break
-                if btn_clicado:
-                    break
-            if not btn_clicado:
-                messages.error(request, "Não encontrou o botão Login.")
-                return redirect("upseller:status")
+def _checar_avanco_login_manual(driver, client):
+    """Confere se a navegação avançou (pessoa resolveu o quebra-cabeça e
+    clicou Login direto na janela do Chrome). Retorna True se saiu da etapa
+    1 (foi pra 2 ou logou de vez), False se ainda tá parado na tela de
+    login. Compartilhado entre login_status_poll (chamado sozinho em
+    segundo plano, sem a pessoa precisar clicar em nada) e
+    login_verificar_manual (botão de reforço, pra quando o polling falhar)."""
+    url = driver.current_url
+    if "login-code" in url or "verify" in url or "verificac" in url.lower():
+        # Dispara o clique em "Enviar Código" já aqui, assim que a etapa 2 é
+        # detectada — não espera a pessoa submeter o formulário do código
+        # primeiro (isso é o que causava o código digitado sendo descartado,
+        # ver clicar_enviar_codigo).
+        ESTADO["code_enviado"] = drv.clicar_enviar_codigo(driver)
+        ESTADO["etapa"] = 2
+        return True
+    elif "login" not in url:
+        drv.fechar_popup(driver)
+        drv.salvar_cookies(driver, client)
+        drv._minimizar_janela(driver)
+        ESTADO["logado"] = True
+        ESTADO["etapa"] = 3
+        return True
+    return False
 
-            # Espera de verdade a navegação acontecer, em vez de um sleep(4)
-            # fixo — bug real visto em produção: quando a página demorava um
-            # pouco mais que isso pra trocar de URL (rede mais lenta), a
-            # checagem rodava cedo demais, via ainda a URL antiga de login e
-            # concluía "CAPTCHA incorreto" mesmo o captcha tendo sido aceito
-            # e a navegação real tendo acontecido logo em seguida — a pessoa
-            # via com os próprios olhos a tela do robô avançar certinho
-            # enquanto o app dizia o contrário.
-            url_antes = driver.current_url
-            for _ in range(20):  # até ~10s, checando a cada 0.5s
-                time.sleep(0.5)
-                if driver.current_url != url_antes:
-                    break
-            url = driver.current_url
-            if "login-code" in url or "verify" in url or "verificac" in url.lower():
-                # Dispara o clique em "Enviar Código" já aqui, assim que a
-                # etapa 2 é detectada — não espera a pessoa submeter o
-                # formulário do código primeiro (isso é o que causava o
-                # código digitado sendo descartado, ver clicar_enviar_codigo).
-                ESTADO["code_enviado"] = drv.clicar_enviar_codigo(driver)
-                ESTADO["etapa"] = 2
-            elif "login" not in url:
-                drv.fechar_popup(driver)
-                drv.salvar_cookies(driver, client)
-                drv._minimizar_janela(driver)
-                ESTADO["logado"] = True
-                ESTADO["etapa"] = 3
-            else:
-                messages.error(request, "❌ CAPTCHA incorreto.")
-                ESTADO["captcha_img_b64"] = drv.captura_captcha_b64(driver)
+
+def login_status_poll(request):
+    """Pollado por JS na tela de login (etapa 1) — a pessoa resolve o
+    quebra-cabeça e clica Login direto na janela do Chrome (aberta em
+    login_manual_iniciar, já com email/senha preenchidos); esse endpoint
+    detecta sozinho quando isso aconteceu, sem precisar de nenhum clique
+    aqui no app. Upseller trocou o captcha de imagem+texto (a pessoa lia e
+    digitava na nossa tela) por um de arrastar quebra-cabeça (estilo
+    GeeTest, achado em produção em 09/12) — não dá pra automatizar esse
+    arrasto de forma confiável."""
+    if ESTADO.get("etapa") == 1 and drv.driver_esta_vivo(ESTADO.get("driver")):
+        try:
+            _checar_avanco_login_manual(ESTADO["driver"], get_client())
+        except Exception:
+            pass
+    return JsonResponse({"etapa": ESTADO.get("etapa")})
+
+
+def login_verificar_manual(request):
+    """Botão de reforço — o avanço já é detectado sozinho por
+    login_status_poll, mas se o polling falhar (JS bloqueado, aba em segundo
+    plano etc.) a pessoa não fica travada sem nenhuma ação possível."""
+    if request.method == "POST":
+        try:
+            if not _checar_avanco_login_manual(ESTADO["driver"], get_client()):
+                messages.error(request, "Ainda na tela de login — resolva o quebra-cabeça e clique em Login na janela do Chrome antes de verificar aqui.")
         except Exception as e:
             messages.error(request, f"Erro: {e}")
     return redirect("upseller:status")
 
 
-def login_recarregar_captcha(request):
-    if request.method == "POST" and ESTADO["driver"]:
-        ESTADO["captcha_img_b64"] = drv.captura_captcha_b64(ESTADO["driver"])
-    return redirect("upseller:status")
-
-
 def login_reenviar_codigo(request):
     """Botão manual de reforço — o envio já é disparado automaticamente
-    assim que a etapa 2 é detectada (login_captcha), mas se o e-mail não
+    assim que a etapa 2 é detectada (_checar_avanco_login_manual), mas se o e-mail não
     chegar (link do botão mudou nome de novo, demora, etc.) a pessoa não
     fica travada esperando sem nenhuma ação possível."""
     if request.method == "POST" and ESTADO.get("driver") and ESTADO.get("etapa") == 2:
@@ -187,7 +179,7 @@ def login_codigo(request):
             return redirect("upseller:status")
 
         if not ESTADO.get("code_enviado"):
-            # O clique automático (login_captcha, assim que a etapa 2 é
+            # O clique automático (_checar_avanco_login_manual, assim que a etapa 2 é
             # detectada) pode ter falhado — tenta de novo aqui, mas sem
             # descartar o código que a pessoa já digitou: antes essa parte
             # dava return aqui e jogava o código fora, obrigando a pessoa a
