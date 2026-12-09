@@ -145,6 +145,16 @@ def criar_driver(pasta_download=None):
     opts.add_argument("--no-sandbox")
     opts.add_argument("--disable-dev-shm-usage")
     opts.add_argument("--window-size=1920,1080")
+    # Crash intermitente visto em produção (duas máquinas diferentes,
+    # "Dumping unresolved backtrace" na abertura) — assinatura clássica de
+    # crash do processo de GPU do Chrome, não um bug determinístico nosso
+    # (reproduzi o mesmo fluxo real logo após um crash e abriu normal). Esse
+    # Chrome do Selenium sobe ao mesmo tempo que o WebView2 já usado pela
+    # própria janela do app (outro Chromium), disputando GPU/driver — essas
+    # flags tiram essa disputa da equação.
+    opts.add_argument("--disable-gpu")
+    opts.add_argument("--disable-gpu-compositing")
+    opts.add_argument("--disable-software-rasterizer")
     if pasta_download:
         os.makedirs(pasta_download, exist_ok=True)
         opts.add_experimental_option("prefs", {
@@ -153,12 +163,21 @@ def criar_driver(pasta_download=None):
             "download.directory_upgrade": True,
             "safebrowsing.enabled": True,
         })
-    try:
-        driver = _abrir_chrome(opts)
-    except Exception:
-        logger.exception("Chrome crashou ao abrir — limpando cache do chromedriver e tentando de novo")
-        _limpar_cache_chromedriver()
-        driver = _abrir_chrome(opts)
+    # Crash do Chrome aqui é intermitente (GPU/driver), não garantido de
+    # sumir numa única repetição — até 3 tentativas antes de desistir de vez
+    # e deixar a exceção subir pra tela (ver comentário das flags de GPU
+    # acima pro porquê disso acontecer).
+    tentativas = 3
+    for tentativa in range(1, tentativas + 1):
+        try:
+            driver = _abrir_chrome(opts)
+            break
+        except Exception:
+            logger.exception("Chrome crashou ao abrir (tentativa %d/%d)", tentativa, tentativas)
+            if tentativa == tentativas:
+                raise
+            if tentativa == 1:
+                _limpar_cache_chromedriver()
     if pasta_download:
         try:
             driver.execute_cdp_cmd("Page.setDownloadBehavior", {
