@@ -395,16 +395,27 @@ def main():
                 js_api=_ApiJanela(),
             )
 
+            def _area_util_tela():
+                # GetSystemMetrics(0/1) dá a tela inteira (cobre a barra de
+                # tarefas); SPI_GETWORKAREA dá só a área útil do Windows —
+                # é essa que usamos pra "preencher a tela" sem tampar a
+                # barra de tarefas, igual um maximizar nativo normal faria.
+                import ctypes
+                import ctypes.wintypes
+                SPI_GETWORKAREA = 0x0030
+                rect = ctypes.wintypes.RECT()
+                ctypes.windll.user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0)
+                return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+
             def _preencher_tela():
                 import ctypes
                 SWP_NOZORDER = 0x0004
                 SWP_NOACTIVATE = 0x0010
-                largura_tela = ctypes.windll.user32.GetSystemMetrics(0)
-                altura_tela = ctypes.windll.user32.GetSystemMetrics(1)
+                x, y, largura, altura = _area_util_tela()
                 hwnd = ctypes.windll.user32.FindWindowW(None, "D.L Online Store")
                 if hwnd:
                     ctypes.windll.user32.SetWindowPos(
-                        hwnd, 0, 0, 0, largura_tela, altura_tela,
+                        hwnd, 0, x, y, largura, altura,
                         SWP_NOZORDER | SWP_NOACTIVATE,
                     )
 
@@ -420,6 +431,35 @@ def main():
                 threading.Timer(0.6, _preencher_tela).start()
 
             janela.events.shown += _preencher_tela_com_reforco
+
+            def _ao_mover_janela(x, y):
+                # Sem botão de maximizar (janela sem moldura — só minimizar/
+                # fechar na barrinha customizada), arrastar a janela até
+                # encostar no topo da tela (y <= 1) é o único jeito de voltar
+                # a preencher o monitor depois de mover/redimensionar.
+                # events.moved dispara em tempo real a cada pixel do arrasto
+                # (hook no Move do WinForms — ver winforms.py:on_move), então
+                # confere se já não tá preenchida antes de chamar
+                # SetWindowPos de novo, pra não ficar repetindo à toa.
+                if y > 1:
+                    return
+                import ctypes
+                import ctypes.wintypes
+                x_util, y_util, largura_util, altura_util = _area_util_tela()
+                hwnd = ctypes.windll.user32.FindWindowW(None, "D.L Online Store")
+                if not hwnd:
+                    return
+                rect = ctypes.wintypes.RECT()
+                ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                ja_preenchida = (
+                    rect.left == x_util and rect.top == y_util
+                    and (rect.right - rect.left) == largura_util
+                    and (rect.bottom - rect.top) == altura_util
+                )
+                if not ja_preenchida:
+                    _preencher_tela()
+
+            janela.events.moved += _ao_mover_janela
             estado["janela"] = janela
 
             def _ao_fechar():

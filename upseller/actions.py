@@ -809,11 +809,20 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
             return _falha("❌ 'Exportar Todos os Pedidos' não encontrado (mas o menu tinha aberto).")
         time.sleep(2)
 
-        # ── Modal de configuração: garante os 3 checkboxes marcados ──────
+        # ── Modal de configuração: garante os checkboxes marcados ────────
+        # offsetParent !== null aqui é essencial (faltava antes): a UpSeller
+        # passou a renderizar esse modal com abas ("Informações de
+        # Configuração" / "Modelo Personalizado"), e a aba inativa continua
+        # no DOM com labels de mesmo texto só que ocultos — sem esse filtro,
+        # o indexOf podia achar e clicar o elemento escondido da aba errada,
+        # deixando o checkbox visível sem marcar. 'informação do anúncio' foi
+        # adicionado porque a UpSeller renomeou 'informação do produto' pra
+        # isso (mantemos os dois nomes pra não quebrar se um dia reverterem).
         driver.execute_script("""
             var labels = document.querySelectorAll('.ant-checkbox-wrapper');
-            var alvos = ['informação do produto', 'informação do pedido', 'sku (armazém)', 'sku armazém'];
+            var alvos = ['informação do produto', 'informação do anúncio', 'informação do pedido', 'sku (armazém)', 'sku armazém'];
             for (var lbl of labels) {
+                if (lbl.offsetParent === null) continue;
                 var txt = lbl.textContent.trim().toLowerCase();
                 for (var alvo of alvos) {
                     if (txt.indexOf(alvo) !== -1) {
@@ -825,10 +834,14 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
         """)
         time.sleep(1)
 
+        # Match por indexOf (não mais só igualdade exata) pra tolerar o botão
+        # vir com texto extra (ex: contador tipo "Exportar (123)"), mantendo
+        # a exigência de ser um .ant-btn-primary visível pra não clicar em
+        # botão errado por engano.
         clicou_exportar_modal = driver.execute_script("""
-            var btns = document.querySelectorAll('.ant-modal-content button.ant-btn-primary, .ant-modal-content button');
+            var btns = document.querySelectorAll('.ant-modal-content button.ant-btn-primary');
             for (var b of btns) {
-                if (b.textContent.trim() === 'Exportar' && b.offsetParent !== null) {
+                if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
                     b.click();
                     return true;
                 }
@@ -865,7 +878,7 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
         clicou_exportar_final = driver.execute_script("""
             var btns = document.querySelectorAll('button.ant-btn-primary');
             for (var b of btns) {
-                if (b.textContent.trim() === 'Exportar' && b.offsetParent !== null) {
+                if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
                     b.click();
                     return true;
                 }
