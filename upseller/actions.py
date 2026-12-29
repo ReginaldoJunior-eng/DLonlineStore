@@ -834,18 +834,27 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
         """)
         time.sleep(1)
 
-        # Match por indexOf (não mais só igualdade exata) pra tolerar o botão
-        # vir com texto extra (ex: contador tipo "Exportar (123)"), mantendo
-        # a exigência de ser um .ant-btn-primary visível pra não clicar em
-        # botão errado por engano.
+        # Não depende mais de '.ant-modal-content' — testado ao vivo e
+        # confirmado que esse modal de exportação não usa mais essa classe
+        # (a UpSeller trocou o componente desse diálogo específico, por
+        # isso as abas novas e o layout em duas colunas). Sem saber o nome
+        # da classe nova, varre a página inteira por um botão visível com
+        # texto "Exportar" e fica com o ÚLTIMO encontrado: diálogos desse
+        # tipo são sempre inseridos no fim do <body> (depois do menu do
+        # topo, que também tem um botão "Exportar" com seta de dropdown),
+        # então o último candidato na ordem do DOM é o do modal.
         clicou_exportar_modal = driver.execute_script("""
-            var btns = document.querySelectorAll('.ant-modal-content button.ant-btn-primary');
+            var btns = document.querySelectorAll('button');
+            var alvo = null;
             for (var b of btns) {
                 if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
-                    b.scrollIntoView({block: 'center'});
-                    b.click();
-                    return true;
+                    alvo = b;
                 }
+            }
+            if (alvo) {
+                alvo.scrollIntoView({block: 'center'});
+                alvo.click();
+                return true;
             }
             return false;
         """)
