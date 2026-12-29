@@ -968,16 +968,26 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
 
         time.sleep(8)  # tempo pra Upseller processar a exportação
 
+        # Mesmo motivo dos botões anteriores: não depende mais de
+        # '.ant-btn-primary' nem de igualdade exata de texto — varre a
+        # página toda por um botão visível com texto "baixar" e fica com o
+        # último encontrado (esse diálogo de progresso também é inserido no
+        # fim do body).
         arquivos_antes = set(glob.glob(os.path.join(pasta_download, "*")))
         clicou_baixar = False
         for _ in range(10):
             clicou_baixar = driver.execute_script("""
-                var btns = document.querySelectorAll('button.ant-btn-primary');
+                var btns = document.querySelectorAll('button');
+                var alvo = null;
                 for (var b of btns) {
-                    if (b.textContent.trim() === 'Baixar' && b.offsetParent !== null) {
-                        b.click();
-                        return true;
+                    if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('baixar') !== -1) {
+                        alvo = b;
                     }
+                }
+                if (alvo) {
+                    alvo.scrollIntoView({block: 'center'});
+                    alvo.click();
+                    return true;
                 }
                 return false;
             """)
