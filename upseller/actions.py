@@ -860,7 +860,6 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
         """)
         if not clicou_exportar_modal:
             return _falha("❌ Botão 'Exportar' do modal de configuração não encontrado")
-        time.sleep(2)
 
         # ── Diálogo "Exportar pedidos": mesmo motivo do modal anterior, esse
         # diálogo também foi trocado de componente pela UpSeller — nem
@@ -870,15 +869,17 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
         # pedidos" (sobe os ancestrais até achar um que também contenha a
         # palavra "página" e algum botão — ou seja, o card do diálogo
         # inteiro) e faz as buscas de total de páginas/campo/botão só
-        # dentro dele, sem depender de classe nenhuma.
+        # dentro dele, sem depender de classe nenhuma. Busca por indexOf
+        # (não mais igualdade exata) no título, pra não quebrar por espaço
+        # invisível/variação de texto.
         ACHAR_DIALOGO_JS = """
             function localizarDialogoExportarPedidos() {
                 var todos = document.querySelectorAll('*');
                 for (var el of todos) {
                     if (el.children.length !== 0 || el.offsetParent === null) continue;
-                    if (el.textContent.trim().toLowerCase() !== 'exportar pedidos') continue;
+                    if (el.textContent.trim().toLowerCase().indexOf('exportar pedidos') === -1) continue;
                     var node = el;
-                    for (var i = 0; i < 10 && node.parentElement; i++) {
+                    for (var i = 0; i < 15 && node.parentElement; i++) {
                         node = node.parentElement;
                         var txt = node.textContent.toLowerCase();
                         if (txt.indexOf('página') !== -1 && node.querySelector('button')) {
@@ -890,14 +891,41 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
             }
         """
 
+        # O diálogo pode demorar mais que um sleep fixo pra abrir de vez
+        # (provavelmente busca o total de páginas no servidor antes de
+        # renderizar) — em vez de um time.sleep único, espera de verdade o
+        # diálogo estar pronto (achado + com botão "Exportar" visível
+        # dentro dele), igual já fazemos pro menu "Exportar" logo acima.
+        dialogo_pronto = False
+        for _ in range(10):
+            pronto = driver.execute_script(ACHAR_DIALOGO_JS + """
+                var escopo = localizarDialogoExportarPedidos();
+                if (escopo === document) return false;
+                var btns = escopo.querySelectorAll('button');
+                for (var b of btns) {
+                    if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
+                        return true;
+                    }
+                }
+                return false;
+            """)
+            if pronto:
+                dialogo_pronto = True
+                break
+            time.sleep(0.6)
+        if not dialogo_pronto:
+            return _falha("❌ Diálogo 'Exportar pedidos' não abriu a tempo")
+
         pagina_max = driver.execute_script(ACHAR_DIALOGO_JS + """
             var escopo = localizarDialogoExportarPedidos();
             var els = escopo.querySelectorAll('*');
             for (var el of els) {
                 if (el.children.length !== 0 || el.offsetParent === null) continue;
-                if (/^\\d+$/.test(el.textContent.trim())) {
-                    var pai = el.parentElement;
-                    if (pai && pai.textContent.toLowerCase().indexOf('página') !== -1) {
+                if (!/^\\d+$/.test(el.textContent.trim())) continue;
+                var node = el;
+                for (var i = 0; i < 4 && node.parentElement; i++) {
+                    node = node.parentElement;
+                    if (node.textContent.toLowerCase().indexOf('página') !== -1) {
                         return el.textContent.trim();
                     }
                 }
