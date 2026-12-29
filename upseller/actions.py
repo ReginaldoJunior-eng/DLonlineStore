@@ -862,18 +862,52 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
             return _falha("❌ Botão 'Exportar' do modal de configuração não encontrado")
         time.sleep(2)
 
-        # ── Total de páginas → segundo campo de página ───────────────────
-        pagina_max = driver.execute_script("""
-            var els = document.querySelectorAll('.fw_bold');
+        # ── Diálogo "Exportar pedidos": mesmo motivo do modal anterior, esse
+        # diálogo também foi trocado de componente pela UpSeller — nem
+        # '.fw_bold' (total de páginas) nem '.ant-input-number-input'
+        # (campo de página) batem mais. Em vez de adivinhar os nomes novos
+        # das classes, localiza o diálogo pelo título fixo "Exportar
+        # pedidos" (sobe os ancestrais até achar um que também contenha a
+        # palavra "página" e algum botão — ou seja, o card do diálogo
+        # inteiro) e faz as buscas de total de páginas/campo/botão só
+        # dentro dele, sem depender de classe nenhuma.
+        ACHAR_DIALOGO_JS = """
+            function localizarDialogoExportarPedidos() {
+                var todos = document.querySelectorAll('*');
+                for (var el of todos) {
+                    if (el.children.length !== 0 || el.offsetParent === null) continue;
+                    if (el.textContent.trim().toLowerCase() !== 'exportar pedidos') continue;
+                    var node = el;
+                    for (var i = 0; i < 10 && node.parentElement; i++) {
+                        node = node.parentElement;
+                        var txt = node.textContent.toLowerCase();
+                        if (txt.indexOf('página') !== -1 && node.querySelector('button')) {
+                            return node;
+                        }
+                    }
+                }
+                return document;
+            }
+        """
+
+        pagina_max = driver.execute_script(ACHAR_DIALOGO_JS + """
+            var escopo = localizarDialogoExportarPedidos();
+            var els = escopo.querySelectorAll('*');
             for (var el of els) {
-                var txt = el.textContent.trim();
-                if (/^\\d+$/.test(txt)) return txt;
+                if (el.children.length !== 0 || el.offsetParent === null) continue;
+                if (/^\\d+$/.test(el.textContent.trim())) {
+                    var pai = el.parentElement;
+                    if (pai && pai.textContent.toLowerCase().indexOf('página') !== -1) {
+                        return el.textContent.trim();
+                    }
+                }
             }
             return null;
         """)
         if pagina_max:
-            driver.execute_script("""
-                var inputs = document.querySelectorAll('input.ant-input-number-input[role="spinbutton"]');
+            driver.execute_script(ACHAR_DIALOGO_JS + """
+                var escopo = localizarDialogoExportarPedidos();
+                var inputs = escopo.querySelectorAll('input');
                 if (inputs.length > 1) {
                     var input = inputs[1];
                     var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -885,14 +919,19 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
             """, pagina_max)
             time.sleep(0.5)
 
-        clicou_exportar_final = driver.execute_script("""
-            var btns = document.querySelectorAll('button.ant-btn-primary');
+        clicou_exportar_final = driver.execute_script(ACHAR_DIALOGO_JS + """
+            var escopo = localizarDialogoExportarPedidos();
+            var btns = escopo.querySelectorAll('button');
+            var alvo = null;
             for (var b of btns) {
                 if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
-                    b.scrollIntoView({block: 'center'});
-                    b.click();
-                    return true;
+                    alvo = b;
                 }
+            }
+            if (alvo) {
+                alvo.scrollIntoView({block: 'center'});
+                alvo.click();
+                return true;
             }
             return false;
         """)
