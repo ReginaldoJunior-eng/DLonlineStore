@@ -261,13 +261,19 @@ def _restaurar_janela_discreta(driver):
     num canto (não tela cheia em cima de tudo) — não elimina por completo a
     janela "estourando" na tela (não achamos um jeito de restaurar sem
     trazer pro primeiro plano, testando de verdade), mas fica bem menos
-    invasivo que ocupar a tela toda."""
+    invasivo que ocupar a tela toda.
+
+    1000x700 bastava pro modal de exportação antigo (uma coluna só), mas a
+    UpSeller passou a renderizar esse modal com duas colunas — nesse
+    tamanho, o layout responsivo colapsa/corta o rodapé (botão "Exportar")
+    e alguns checkboxes pra fora da área visível. 1280x800 dá espaço pro
+    layout novo sem precisar ocupar a tela toda."""
     try:
         largura_tela = driver.execute_script("return screen.width") or 1920
         altura_tela = driver.execute_script("return screen.height") or 1080
     except Exception:
         largura_tela, altura_tela = 1920, 1080
-    LARGURA, ALTURA = 1000, 700
+    LARGURA, ALTURA = 1280, 800
     x = max(0, largura_tela - LARGURA - 20)
     y = max(0, altura_tela - ALTURA - 60)
     try:

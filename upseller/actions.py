@@ -842,6 +842,7 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
             var btns = document.querySelectorAll('.ant-modal-content button.ant-btn-primary');
             for (var b of btns) {
                 if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
+                    b.scrollIntoView({block: 'center'});
                     b.click();
                     return true;
                 }
@@ -879,6 +880,7 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
             var btns = document.querySelectorAll('button.ant-btn-primary');
             for (var b of btns) {
                 if (b.offsetParent !== null && b.textContent.trim().toLowerCase().indexOf('exportar') !== -1) {
+                    b.scrollIntoView({block: 'center'});
                     b.click();
                     return true;
                 }
