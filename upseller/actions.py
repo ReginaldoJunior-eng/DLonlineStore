@@ -818,21 +818,41 @@ def exportar_pedidos_shipped_upseller(driver, pasta_download, data_inicio_custom
         # deixando o checkbox visível sem marcar. 'informação do anúncio' foi
         # adicionado porque a UpSeller renomeou 'informação do produto' pra
         # isso (mantemos os dois nomes pra não quebrar se um dia reverterem).
-        driver.execute_script("""
+        # 'informação do pedido' é obrigatório (sem ele a planilha exportada
+        # vem incompleta) — por isso há retry (clica o <input> direto se o
+        # clique no <label> não marcar) e falha explícita se continuar
+        # desmarcado, em vez de seguir silenciosamente com dado incompleto.
+        marcacao = driver.execute_script("""
             var labels = document.querySelectorAll('.ant-checkbox-wrapper');
             var alvos = ['informação do produto', 'informação do anúncio', 'informação do pedido', 'sku (armazém)', 'sku armazém'];
-            for (var lbl of labels) {
-                if (lbl.offsetParent === null) continue;
-                var txt = lbl.textContent.trim().toLowerCase();
-                for (var alvo of alvos) {
-                    if (txt.indexOf(alvo) !== -1) {
-                        var input = lbl.querySelector('input[type=checkbox]');
-                        if (input && !input.checked) { lbl.click(); }
+            var faltando = [];
+            for (var alvo of alvos) {
+                var achou = false;
+                for (var lbl of labels) {
+                    if (lbl.offsetParent === null) continue;
+                    var txt = lbl.textContent.trim().toLowerCase();
+                    if (txt.indexOf(alvo) === -1) continue;
+                    achou = true;
+                    var input = lbl.querySelector('input[type=checkbox]');
+                    if (!input) continue;
+                    if (!input.checked) { lbl.click(); }
+                    if (!input.checked) { input.click(); }
+                }
+                if (achou) {
+                    var input2 = null;
+                    for (var lbl2 of labels) {
+                        if (lbl2.offsetParent === null) continue;
+                        if (lbl2.textContent.trim().toLowerCase().indexOf(alvo) === -1) continue;
+                        input2 = lbl2.querySelector('input[type=checkbox]');
                     }
+                    if (input2 && !input2.checked) { faltando.push(alvo); }
                 }
             }
+            return faltando;
         """)
         time.sleep(1)
+        if marcacao and 'informação do pedido' in marcacao:
+            return _falha("❌ Checkbox 'Informação do Pedido' não marcou no modal de configuração")
 
         # Não depende mais de '.ant-modal-content' — testado ao vivo e
         # confirmado que esse modal de exportação não usa mais essa classe
